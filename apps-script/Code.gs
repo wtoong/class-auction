@@ -25,6 +25,8 @@ var I_WAIT = '대기', I_BID = '입찰중', I_REV = '결과확인중', I_DONE = 
 var CLASS_SIZE = 26;
 var GRACE_MS = 1500;   // 마감 직전에 보낸 쪽지가 전송 중일 때만 받아 주는 여유
 var CACHE_SEC = 20;
+var STU_MAX_FAIL = 5, STU_LOCK_SEC = 300;   // 학생: PIN 5번 틀리면 5분 잠김
+var T_MAX_FAIL = 10, T_LOCK_SEC = 600;      // 선생님: 비밀번호 10번 틀리면 10분 잠김
 
 /* =====================================================================
  * 시트 메뉴
@@ -708,15 +710,39 @@ function clearBody_(sh) {
 /* ---------- 확인 도우미 ---------- */
 function authStudent_(no, pin, fresh) {
   var n = toInt_(no), p = pinStr_(pin);
+  var key = 'stu_' + n;
+  var fails = checkLock_(key, STU_MAX_FAIL);
   var list = fresh ? readStudents_() : cStudents_();
   for (var i = 0; i < list.length; i++) {
-    if (list[i].no === n && list[i].pin && list[i].pin === p) return list[i];
+    if (list[i].no === n && list[i].pin && list[i].pin === p) {
+      if (fails) clearFail_(key);
+      return list[i];
+    }
   }
+  addFail_(key, STU_LOCK_SEC);
   throw new Error('번호나 PIN이 맞지 않아요. 다시 확인해 주세요.');
 }
 function checkPw_(pw) {
-  if (String(pw || '') !== cSettings_().pw) throw new Error('비밀번호가 맞지 않아요.');
+  var fails = checkLock_('teacher', T_MAX_FAIL);
+  if (String(pw || '') !== cSettings_().pw) {
+    addFail_('teacher', T_LOCK_SEC);
+    throw new Error('비밀번호가 맞지 않아요.');
+  }
+  if (fails) clearFail_('teacher');
 }
+
+/* ---------- 틀린 횟수 제한 (PIN·비밀번호 무작정 대입 막기) ---------- */
+function checkLock_(key, max) {
+  var n = Number(CacheService.getScriptCache().get('fail_' + key) || 0);
+  if (n >= max) throw new Error('너무 많이 틀렸어요. 잠시 뒤(최대 10분)에 다시 해 주세요.');
+  return n;
+}
+function addFail_(key, sec) {
+  var c = CacheService.getScriptCache();
+  var n = Number(c.get('fail_' + key) || 0) + 1;
+  c.put('fail_' + key, String(n), sec);
+}
+function clearFail_(key) { CacheService.getScriptCache().remove('fail_' + key); }
 function findStudent_(no) {
   var n = toInt_(no);
   var s = readStudents_().filter(function (x) { return x.no === n; })[0];
