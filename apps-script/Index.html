@@ -104,6 +104,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     padding: 12px 18px; border-radius: 14px; font-weight: 600; z-index: 60; max-width: 90vw; display: none; text-align: center; }
   .toast.show { display: block; }
   .toast.error { background: var(--danger); }
+  body.busy .btn, body.busy button { pointer-events: none; opacity: .55; }
+  .busy-pill { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); background: #1d2230; color: #fff;
+    padding: 8px 16px; border-radius: 999px; font-weight: 700; z-index: 70; display: none; }
+  body.busy .busy-pill { display: block; }
   /* PIN 카드 */
   .pins { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
   .pin-card { border: 2px dashed #bbb; border-radius: 12px; padding: 10px; text-align: center; }
@@ -132,6 +136,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 <div id="app"></div>
 <div class="modal-bg" id="modalBg"><div class="modal" id="modal"></div></div>
 <div class="toast" id="toast"></div>
+<div class="busy-pill">⏳ 처리 중…</div>
 
 <script>
 /* =====================================================================
@@ -175,6 +180,8 @@ const serverNow = () => Date.now() + offset;
 const syncClock = t => { if (t) offset = t - Date.now(); };
 function save(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
 function load(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
+
+function setBusy(on) { document.body.classList.toggle('busy', !!on); }
 
 let toastTimer = null;
 function toast(msg, kind) {
@@ -334,6 +341,12 @@ function Student() {
     }
   }
 
+  async function applyResult(nv) {
+    mainKey = '';
+    if (nv && nv.me) { syncClock(nv.now); UNIT = nv.unit; v = nv; render(); }
+    else await refresh();
+  }
+
   function render() {
     if (!document.getElementById('main')) shell();
     const s = v.me.status;
@@ -382,7 +395,7 @@ function Student() {
     const hero = `<div class="item-hero">
         <div class="row" style="justify-content:space-between">
           <div><div class="name">${esc(it.name)}</div>
-            <div class="meta"><span class="chip blue">${it.count}개</span><span class="chip pend">최소 ${money(v.minBid)}</span>
+            <div class="meta"><span class="chip blue">${it.count}개</span>${v.minBid != null ? `<span class="chip pend">최소 ${money(v.minBid)}</span>` : ''}
             ${v.round === 2 ? '<span class="chip live">동점 재입찰</span>' : ''}</div></div>
           <div class="center"><div class="muted">남은 시간</div><div class="countdown" data-deadline="${v.deadline}">${fmtLeft(v.deadline - serverNow())}</div></div>
         </div></div>`;
@@ -414,11 +427,14 @@ function Student() {
       const raw = main.querySelector('#amt').value.replace(/[,\s]/g, '');
       const err = main.querySelector('#amtErr');
       if (!/^\d+$/.test(raw)) { err.textContent = '숫자만 적어 주세요.'; return; }
+      err.textContent = '';
       const ok = await ask({ title: `${won(Number(raw))} 맞나요?`, body: '한 번 내면 직접 고칠 수 없어요.\n틀렸으면 선생님께 말해야 해요.', ok: '네, 등록할게요', cancel: '다시 볼래요' });
       if (!ok) return;
-      reg.disabled = true;
-      try { await run('studentRegister', me.no, me.pin, raw); toast('등록했어요! 선생님 확인을 기다려요.'); mainKey = ''; await refresh(); }
-      catch (e) { err.textContent = e.message; reg.disabled = false; }
+      err.textContent = '';
+      reg.disabled = true; reg.textContent = '보내는 중…'; setBusy(true);
+      try { await applyResult(await run('studentRegister', me.no, me.pin, raw)); toast('등록했어요! 선생님 확인을 기다려요.'); }
+      catch (e) { err.textContent = e.message; reg.disabled = false; reg.textContent = '등록하기'; }
+      finally { setBusy(false); }
     };
     const bid = main.querySelector('#sendBid');
     if (bid) bid.onclick = async () => {
@@ -430,9 +446,11 @@ function Student() {
       if (a > v.me.balance) { err.textContent = `내 화폐(${won(v.me.balance)})보다 많이 적을 수 없어요.`; return; }
       const ok = await ask({ title: `${v.item.name}에 ${won(a)}`, body: '이 금액으로 쪽지를 낼까요?\n한 번 내면 바꿀 수 없어요.', ok: '낼게요', cancel: '다시 쓸래요', kind: 'amber' });
       if (!ok) return;
-      bid.disabled = true;
-      try { await run('studentBid', me.no, me.pin, raw); toast('쪽지를 냈어요!'); mainKey = ''; await refresh(); }
-      catch (e) { err.textContent = e.message; bid.disabled = false; }
+      err.textContent = '';
+      bid.disabled = true; bid.textContent = '보내는 중…'; setBusy(true);
+      try { await applyResult(await run('studentBid', me.no, me.pin, raw)); toast('쪽지를 냈어요!'); }
+      catch (e) { err.textContent = e.message; bid.disabled = false; bid.textContent = '쪽지 내기'; }
+      finally { setBusy(false); }
     };
   }
 
@@ -506,13 +524,16 @@ function Teacher() {
   }
 
   async function act(action, args, okMsg) {
+    setBusy(true);
     try {
-      await run('teacherAction', pw, action, args || {});
-      if (okMsg) toast(okMsg);
+      const nv = await run('teacherAction', pw, action, args || {});
       actionKey = '';
-      await refresh();
+      if (nv && nv.students) { syncClock(nv.now); UNIT = nv.unit; v = nv; render(); }   // 새 서버: 결과에 화면 정보가 같이 옴
+      else await refresh();                                                          // 예전 서버: 한 번 더 물어봄
+      if (okMsg) toast(okMsg);
       return true;
     } catch (e) { toast(e.message, 'error'); return false; }
+    finally { setBusy(false); }
   }
 
   const PHASE = { IDLE: ['경매 전', 'none'], REG: ['화폐 등록 중', 'pend'], READY: ['상품 고르는 중', 'blue'], BIDDING: ['입찰 중', 'live'], REVIEW: ['결과 확인', 'ok'] };

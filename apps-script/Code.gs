@@ -229,7 +229,7 @@ function studentView(no, pin) {
     v.mySubmitted = mine ? mine.amount : null;
     if (st.round === 2) {
       v.isCandidate = (st.candidates || []).some(function (c) { return c.no === me.no; });
-      v.minBid = st.tieAmount;
+      v.minBid = v.isCandidate ? st.tieAmount : null;   // 동점이 아닌 친구에게는 동점 금액을 숨김
     } else {
       v.isCandidate = true;
       v.minBid = v.item.min;
@@ -239,7 +239,7 @@ function studentView(no, pin) {
 }
 
 function studentRegister(no, pin, amount) {
-  return withLock_(function () {
+  withLock_(function () {
     var st = getState_(true);
     if (st.phase !== 'REG') throw new Error('지금은 화폐 등록 시간이 아니에요.');
     var me = authStudent_(no, pin, true);
@@ -249,12 +249,12 @@ function studentRegister(no, pin, amount) {
     sh.getRange(me.row, 4).setValue(a);
     sh.getRange(me.row, 6).setValue(S_PEND);
     clearCache_();
-    return a;
   });
+  return studentView(no, pin);
 }
 
 function studentBid(no, pin, amount) {
-  return withLock_(function () {
+  withLock_(function () {
     var st = getState_(true);
     if (st.phase !== 'BIDDING') throw new Error('지금은 쪽지를 낼 수 있는 시간이 아니에요.');
     if (Date.now() > st.deadline + GRACE_MS) throw new Error('시간이 끝났어요. 이번 쪽지는 받을 수 없어요.');
@@ -274,8 +274,8 @@ function studentBid(no, pin, amount) {
     if (already) throw new Error('이미 쪽지를 냈어요.');
     sheet_(SH.BID).appendRow([new Date(), item.id, item.name, st.round, me.no, me.name, a]);
     clearCache_();
-    return a;
   });
+  return studentView(no, pin);
 }
 
 /* =====================================================================
@@ -317,7 +317,7 @@ function teacherAction(pw, action, a) {
   checkPw_(pw);
   a = a || {};
   tick_();
-  return withLock_(function () {
+  withLock_(function () {
     var st = getState_(true);
     var set = readSettings_();
     switch (action) {
@@ -422,8 +422,8 @@ function teacherAction(pw, action, a) {
       default:
         throw new Error('알 수 없는 동작: ' + action);
     }
-    return true;
   });
+  return teacherView(pw);
 }
 
 /* =====================================================================
