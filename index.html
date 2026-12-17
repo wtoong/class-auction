@@ -676,7 +676,7 @@ function Teacher() {
     const box = document.getElementById('stuBox');
     const tbl = document.getElementById('stuTable');
     const c = counts();
-    document.getElementById('stuSum').textContent = `👧 학생 등록·잔액 (확인 완료 ${c.ok} · 확인 대기 ${c.pend} · 미등록 ${c.none})`;
+    document.getElementById('stuSum').textContent = `👧 학생 등록·잔액 (확인 완료 ${c.ok} · 확인 대기 ${c.pend} · 미등록 ${c.none})` + (v.unnamed && v.unnamed.length ? ` · ⚠ 이름 없는 번호 ${v.unnamed.length}` : '');
     if (v.phase === 'REG' && !box.dataset.touched) box.open = true;
     box.ontoggle = () => { box.dataset.touched = '1'; };
     if (tbl.contains(document.activeElement)) return; // 선생님이 숫자 입력 중이면 다시 그리지 않음
@@ -695,6 +695,7 @@ function Teacher() {
     }).join('');
     tbl.innerHTML = `<div class="table-scroll"><table>
       <tr><th>번호</th><th>이름</th><th>상태</th><th class="num">아이가 적은 금액</th><th class="num">잔액</th><th>확인한 금액</th></tr>${rows}</table></div>
+      ${v.unnamed && v.unnamed.length ? `<div class="hint" style="color:#b35c00;font-weight:700">⚠ 이름이 비어 있어서 들어올 수 없는 번호: ${v.unnamed.map(n => n + '번').join(', ')} — 시트 [학생] 탭 B열에 이름을 적어 주세요.</div>` : ''}
       <div class="hint">· 노란 줄이 확인을 기다리는 아이예요.<br>· 등록 마감 뒤에도 예외가 생기면 여기서 금액을 적고 [승인]/[잔액 수정]을 누르면 돼요.</div>`;
     tbl.querySelectorAll('input[data-no]').forEach(inp => inp.oninput = () => { drafts[inp.dataset.no] = inp.value; });
     tbl.querySelectorAll('[data-approve]').forEach(b => b.onclick = async () => {

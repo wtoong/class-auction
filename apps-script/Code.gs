@@ -39,6 +39,27 @@ function onOpen() {
     .addSeparator()
     .addItem('새 경매 준비 (기록 보관 후 비우기)', 'newAuction')
     .addToUi();
+  try { applyStudentHints_(); } catch (e) {}
+}
+
+/** [학생] 탭: 이름이 필수라는 걸 머리글·메모·색으로 보여 줌 */
+function applyStudentHints_() {
+  var sh = SpreadsheetApp.getActive().getSheetByName(SH.STU);
+  if (!sh) return;
+  var b1 = sh.getRange(1, 2);
+  b1.setValue('이름 (필수)');
+  b1.setNote('이름을 적은 번호만 경매에 들어올 수 있어요.\n안 쓰는 번호는 줄을 지우거나 비워 두세요.');
+  sh.getRange(1, 3).setNote('학생이 들어올 때 쓰는 숫자 4개예요. 비우고 [🔨 경매 → 빈 PIN 채우기]를 누르면 새로 만들어져요.');
+  var rng = sh.getRange('B2:B300');
+  var rule = SpreadsheetApp.newConditionalFormatRule()
+    .whenFormulaSatisfied('=AND($A2<>"",TRIM($B2)="")')
+    .setBackground('#ffd8a8')
+    .setRanges([rng])
+    .build();
+  var others = sh.getConditionalFormatRules().filter(function (r) {
+    return !r.getRanges().some(function (x) { return x.getA1Notation() === 'B2:B300'; });
+  });
+  sh.setConditionalFormatRules(others.concat([rule]));
 }
 
 /** 선생님이 시트를 직접 고치면 화면에 바로 반영되도록 캐시를 비움 */
@@ -76,6 +97,7 @@ function setupSheets() {
     ]);
   }
 
+  applyStudentHints_();
   ensureSheet_(ss, SH.BID, ['시각', '상품행', '상품명', '라운드', '학생번호', '이름', '금액']);
   ensureSheet_(ss, SH.RES, ['시각', '상품행', '상품명', '학생번호', '이름', '낙찰가', '지불 완료']);
 
@@ -87,7 +109,7 @@ function setupSheets() {
   if (!PropertiesService.getScriptProperties().getProperty('STATE')) setState_({ phase: 'IDLE' });
   clearCache_();
   ui.alert('설정 완료!',
-    '1) [학생] 탭에 아이들 이름을 적고\n2) [상품] 탭에 상품을 적은 뒤\n3) 오른쪽 위 [배포 → 새 배포 → 웹 앱] 으로 배포해 주세요.',
+    '1) [학생] 탭에 아이들 이름을 적고 (주황색 칸 = 이름이 빠진 번호)\n2) [상품] 탭에 상품을 적은 뒤\n3) 오른쪽 위 [배포 → 새 배포 → 웹 앱] 으로 배포해 주세요.',
     ui.ButtonSet.OK);
 }
 
@@ -277,7 +299,9 @@ function teacherView(pw) {
     round: st.round || null,
     deadline: st.deadline || null,
     tieAmount: st.tieAmount || null,
-    candidates: st.candidates || null
+    candidates: st.candidates || null,
+    unnamed: rows_(SH.STU, 2).filter(function (r) { return r[0] !== '' && String(r[1]).trim() === ''; })
+      .map(function (r) { return toInt_(r[0]); })
   };
   if ((st.phase === 'BIDDING' || st.phase === 'REVIEW') && st.itemId) v.item = cItem_(st.itemId);
   if (st.phase === 'BIDDING') {
@@ -719,6 +743,8 @@ function authStudent_(no, pin, fresh) {
       return list[i];
     }
   }
+  var unnamed = rows_(SH.STU, 2).some(function (r) { return r[0] !== '' && toInt_(r[0]) === n && String(r[1]).trim() === ''; });
+  if (unnamed) throw new Error(n + '번은 아직 이름이 등록되지 않았어요. 선생님께 말해 주세요.');
   addFail_(key, STU_LOCK_SEC);
   throw new Error('번호나 PIN이 맞지 않아요. 다시 확인해 주세요.');
 }
