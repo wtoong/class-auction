@@ -17,6 +17,7 @@
 | Code.gs 복사 | https://github.com/wtoong/class-auction/blob/main/apps-script/Code.gs |
 | 상품 사진 폴더 | https://github.com/wtoong/class-auction/tree/main/images |
 
+- 상품 추가·수정·사진·비활성화: 선생님 화면의 [🎁 상품]
 - 선생님 비밀번호: 시트 [설정] 탭
 - 학생 PIN: 시트 [학생] 탭 C열, 또는 선생님 화면의 [🔑 PIN 카드]
 

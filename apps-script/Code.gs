@@ -21,7 +21,7 @@
 
 var SH = { SET: '설정', STU: '학생', ITEM: '상품', BID: '입찰기록', RES: '낙찰결과' };
 var S_NONE = '미등록', S_PEND = '확인대기', S_OK = '승인';
-var I_WAIT = '대기', I_BID = '입찰중', I_REV = '결과확인중', I_DONE = '낙찰', I_FAIL = '유찰';
+var I_WAIT = '대기', I_BID = '입찰중', I_REV = '결과확인중', I_DONE = '낙찰', I_FAIL = '유찰', I_OFF = '비활성';
 var CLASS_SIZE = 26;
 var GRACE_MS = 1500;   // 마감 직전에 보낸 쪽지가 전송 중일 때만 받아 주는 여유
 var CACHE_SEC = 20;
@@ -61,6 +61,32 @@ function ensureItemPhotoHeader_() {
 function allowPhotoUpload() {
   photoFolder_();
   SpreadsheetApp.getUi().alert('사진 올리기 준비 완료! 이제 선생님 화면에서 [📷 사진]을 쓸 수 있어요.\n(Apps Script에서 [배포 → 배포 관리 → 새 버전]도 꼭 해 주세요)');
+}
+/** 사진을 드라이브에 저장하고 화면에 쓸 주소를 돌려줌 */
+function savePhoto_(name, dataUrl) {
+  var m = /^data:image\/(jpeg|png|webp);base64,(.+)$/.exec(String(dataUrl || ''));
+  if (!m) throw new Error('사진 파일만 올릴 수 있어요.');
+  if (m[2].length > 4000000) throw new Error('사진이 너무 커요.');
+  var blob = Utilities.newBlob(Utilities.base64Decode(m[2]), 'image/' + m[1], name + '.' + (m[1] === 'jpeg' ? 'jpg' : m[1]));
+  var file;
+  try { file = photoFolder_().createFile(blob); }
+  catch (e) { throw new Error('사진 저장 권한이 없어요. 시트 메뉴 [🔨 경매 → 사진 올리기 권한 허용]을 먼저 눌러 주세요.'); }
+  try { file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); }
+  catch (e) { throw new Error('사진을 공개 링크로 바꾸지 못했어요. 학교 계정이면 개인 Gmail 계정으로 써 주세요.'); }
+  return 'https://drive.google.com/thumbnail?id=' + file.getId() + '&sz=w1000';
+}
+/** 상품 입력값 확인. selfId = 수정 중인 상품 (이름 중복 검사에서 제외) */
+function checkItemInput_(a, selfId) {
+  var name = String(a.name || '').replace(/\s+/g, ' ').trim().replace(/^[='+]+/, '').trim();
+  if (!name) throw new Error('상품 이름을 적어 주세요.');
+  if (name.length > 40) throw new Error('상품 이름은 40자까지 적을 수 있어요.');
+  var count = parseAmount_(a.count), min = parseAmount_(a.min);
+  if (count < 1 || count > 100) throw new Error('개수는 1~100 사이로 적어 주세요.');
+  var dup = readItems_().some(function (x) {
+    return x.id !== selfId && x.name === name && (x.status === I_WAIT || x.status === I_OFF);
+  });
+  if (dup) throw new Error('같은 이름의 상품이 이미 있어요. 목록을 확인해 주세요.');
+  return { name: name, count: count, min: min };
 }
 function photoFolder_() {
   var name = '우리 반 경매 사진';
@@ -164,7 +190,7 @@ function fillPins() {
 function newAuction() {
   var ui = SpreadsheetApp.getUi();
   var ok = ui.alert('새 경매 준비',
-    '· 지난 낙찰 결과는 새 탭으로 보관하고\n· 입찰기록·낙찰결과를 비우고\n· 모든 학생을 [미등록]·잔액 0 으로 되돌립니다.\n  (다음 경매 때 실물 화폐를 다시 확인해요)\n· 상품은 모두 [대기]로 바뀝니다.\n\n진행할까요?',
+    '· 지난 낙찰 결과는 새 탭으로 보관하고\n· 입찰기록·낙찰결과를 비우고\n· 모든 학생을 [미등록]·잔액 0 으로 되돌립니다.\n  (다음 경매 때 실물 화폐를 다시 확인해요)\n· 상품은 모두 [대기]로 바뀝니다. (비활성 상품은 그대로)\n\n진행할까요?',
     ui.ButtonSet.YES_NO);
   if (ok !== ui.Button.YES) return;
   withLock_(function () {
@@ -184,8 +210,9 @@ function newAuction() {
     }
     var it = sheet_(SH.ITEM), m = it.getLastRow();
     if (m > 1) {
-      var w = [];
-      for (var j = 0; j < m - 1; j++) w.push([I_WAIT, '']);
+      var w = it.getRange(2, 4, m - 1, 1).getValues().map(function (r) {
+        return [String(r[0]).trim() === I_OFF ? I_OFF : I_WAIT, ''];
+      });
       it.getRange(2, 4, m - 1, 2).setValues(w);
     }
     commit_({ phase: 'IDLE' });
@@ -436,19 +463,52 @@ function teacherAction(pw, action, a) {
         break;
       }
 
+      case 'addItem': {
+        var ni = checkItemInput_(a, 0);
+        var nurl = a.dataUrl ? savePhoto_(ni.name, a.dataUrl) : '';   // 사진이 실패하면 상품도 추가하지 않음
+        ensureItemPhotoHeader_();
+        var ish = sheet_(SH.ITEM), nr = ish.getLastRow() + 1;
+        if (nr > ish.getMaxRows()) ish.insertRowAfter(ish.getMaxRows());
+        ish.getRange(nr, 1).setNumberFormat('@');
+        ish.getRange(nr, 1, 1, 6).setValues([[ni.name, ni.count, ni.min, I_WAIT, '', nurl]]);
+        clearCache_();
+        break;
+      }
+
+      case 'editItem': {
+        var ei = findItem_(toInt_(a.itemId));
+        if (ei.status !== I_WAIT && ei.status !== I_OFF) throw new Error('[대기]나 [비활성] 상품만 고칠 수 있어요.');
+        var ev = checkItemInput_(a, ei.id);
+        var eurl = a.dataUrl ? savePhoto_(ev.name, a.dataUrl) : '';
+        var esh = sheet_(SH.ITEM);
+        esh.getRange(ei.id, 1).setNumberFormat('@');
+        esh.getRange(ei.id, 1, 1, 3).setValues([[ev.name, ev.count, ev.min]]);
+        if (eurl) esh.getRange(ei.id, 6).setValue(eurl);
+        clearCache_();
+        break;
+      }
+
+      case 'disableItem': {
+        var di = findItem_(toInt_(a.itemId));
+        if (di.status !== I_WAIT) throw new Error('[대기] 상품만 비활성화할 수 있어요.');
+        setItemStatus_(di.id, I_OFF, '');
+        clearCache_();
+        break;
+      }
+
+      case 'enableItem': {
+        var oi = findItem_(toInt_(a.itemId));
+        if (oi.status !== I_OFF) throw new Error('비활성 상품이 아니에요.');
+        setItemStatus_(oi.id, I_WAIT, '');
+        clearCache_();
+        break;
+      }
+
       case 'uploadPhoto': {
         var target = findItem_(toInt_(a.itemId));
-        var m = /^data:image\/(jpeg|png|webp);base64,(.+)$/.exec(String(a.dataUrl || ''));
-        if (!m) throw new Error('사진 파일만 올릴 수 있어요.');
-        if (m[2].length > 4000000) throw new Error('사진이 너무 커요.');
-        var blob = Utilities.newBlob(Utilities.base64Decode(m[2]), 'image/' + m[1], target.name + '.' + (m[1] === 'jpeg' ? 'jpg' : m[1]));
-        var file;
-        try { file = photoFolder_().createFile(blob); }
-        catch (e) { throw new Error('사진 저장 권한이 없어요. 시트 메뉴 [🔨 경매 → 사진 올리기 권한 허용]을 먼저 눌러 주세요.'); }
-        try { file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); }
-        catch (e) { throw new Error('사진을 공개 링크로 바꾸지 못했어요. 학교 계정이면 개인 Gmail 계정으로 써 주세요.'); }
+        var url = savePhoto_(target.name, a.dataUrl);
         ensureItemPhotoHeader_();
-        sheet_(SH.ITEM).getRange(target.id, 6).setValue('https://drive.google.com/thumbnail?id=' + file.getId() + '&sz=w1000');
+        sheet_(SH.ITEM).getRange(target.id, 6).setValue(url);
         clearCache_();
         break;
       }
@@ -722,10 +782,15 @@ function readItems_() {
       min: Math.max(0, toInt_(r[2])),
       status: String(r[3] || '').trim() || I_WAIT,
       result: String(r[4] || ''),
-      photo: String(r[5] || '').trim()
+      photo: isCellImage_(r[5]) ? '' : String(r[5] || '').trim(),
+      badPhoto: isCellImage_(r[5])
     });
   });
   return out;
+}
+/** 셀 안에 그림을 직접 넣은 경우 (주소를 알 수 없어서 화면에 못 보여 줌) */
+function isCellImage_(x) {
+  return String(x) === 'CellImage' || !!(x && typeof x === 'object' && !(x instanceof Date));
 }
 function readBids_(itemId, round) {
   var out = [];

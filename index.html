@@ -255,7 +255,7 @@ function poller(fn, intervalFn) {
 /** 사진 칸 값 → 이미지 주소 (https 주소 그대로, 아니면 GitHub images 폴더의 파일 이름) */
 function photoUrl(p) {
   p = String(p || '').trim();
-  if (!p) return '';
+  if (!p || p === 'CellImage') return '';
   if (/^https:\/\//i.test(p)) return p;
   if (/^[\w.\- ()가-힣]+$/.test(p)) return BASE.replace(/[^/]*$/, '') + 'images/' + encodeURIComponent(p);
   return '';
@@ -531,13 +531,15 @@ function Teacher() {
       <div class="card" id="action"></div>
       <div class="card"><details id="stuBox"><summary id="stuSum">학생 등록·잔액</summary><div id="stuTable" style="margin-top:12px"></div></details></div>
       <div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">🎁 상품</h3>
-        <label class="row muted">입찰 시간 <select id="secSel" class="field small" style="width:auto;font-size:15px"></select></label></div>
+        <div class="row"><button class="btn sm" id="addItemBtn">＋ 상품 추가</button>
+        <label class="row muted">입찰 시간 <select id="secSel" class="field small" style="width:auto;font-size:15px"></select></label></div></div>
         <div id="itemTable" style="margin-top:10px"></div></div>
       <div class="card"><h3>📢 낙찰 결과 · 화폐 받기</h3><div id="resTable"></div></div>
     </div>`;
     document.getElementById('qrBtn').onclick = showQr;
     document.getElementById('pinBtn').onclick = showPins;
     document.getElementById('tLogout').onclick = () => { save('auction_tpw', null); pw = null; showLogin(); };
+    document.getElementById('addItemBtn').onclick = () => itemForm(null);
     const sel = document.getElementById('secSel');
     sel.onchange = () => { secs = Number(sel.value); };
   }
@@ -563,7 +565,10 @@ function Teacher() {
       else await refresh();                                                          // 예전 서버: 한 번 더 물어봄
       if (okMsg) toast(okMsg);
       return true;
-    } catch (e) { toast(e.message, 'error'); return false; }
+    } catch (e) {
+      toast(/알 수 없는 동작/.test(e.message) ? 'Apps Script의 Code.gs가 예전 버전이에요. 새 Code.gs를 붙여 넣고 [새 버전]으로 배포해 주세요.' : e.message, 'error');
+      return false;
+    }
     finally { setBusy(false); }
   }
 
@@ -762,23 +767,28 @@ function Teacher() {
   function renderItems() {
     const canStart = v.phase === 'READY';
     const chip = st => ({ '대기': 'none', '입찰중': 'live', '결과확인중': 'pend', '낙찰': 'ok', '유찰': 'none' }[st] || 'none');
-    const rows = v.items.map(it => {
+    const bad = it => it.badPhoto || it.photo === 'CellImage';
+    const edit = it => `<button class="btn sm ghost" data-edit="${it.id}">수정</button>`;
+    const list = v.items.filter(i => i.status !== '비활성').concat(v.items.filter(i => i.status === '비활성'));
+    const rows = list.map(it => {
       let btn = '';
-      if (it.status === '대기') btn = `<button class="btn sm amber" data-start="${it.id}" ${canStart ? '' : 'disabled'}>입찰 시작</button>`;
+      if (it.status === '대기') btn = `<button class="btn sm amber" data-start="${it.id}" ${canStart ? '' : 'disabled'}>입찰 시작</button> ${edit(it)} <button class="link" data-off="${it.id}">비활성화</button>`;
+      else if (it.status === '비활성') btn = `<button class="btn sm ghost" data-on="${it.id}">다시 켜기</button> ${edit(it)}`;
       else if (it.status === '낙찰') btn = `<button class="btn sm ghost" data-undo="${it.id}" ${canStart ? '' : 'disabled'}>되돌리기</button>`;
       else if (it.status === '유찰') btn = `<button class="btn sm ghost" data-undo="${it.id}" ${canStart ? '' : 'disabled'}>다시 경매</button>`;
       const ph = `<div class="photo-cell">${photoImg(it.photo, 'thumb', it.name)}
-          <button class="btn sm ghost" data-photo="${it.id}">📷 ${it.photo ? '바꾸기' : '사진'}</button>
-          ${it.photo ? `<button class="link" data-unphoto="${it.id}">빼기</button>` : ''}</div>`;
-      return `<tr><td>${ph}</td><td><b>${esc(it.name)}</b></td><td class="num">${it.count}개</td><td class="num">${money(it.min)}</td>
+          <button class="btn sm ghost" data-photo="${it.id}">📷 ${photoUrl(it.photo) ? '바꾸기' : '사진'}</button>
+          ${bad(it) ? '<div class="hint" style="color:#b35c00;font-weight:700;margin:0">⚠ 시트에 넣은 그림은 안 보여요.<br>[📷 사진]으로 올려 주세요.</div>' : ''}</div>`;
+      return `<tr${it.status === '비활성' ? ' style="opacity:.55"' : ''}><td>${ph}</td><td><b>${esc(it.name)}</b></td><td class="num">${it.count}개</td><td class="num">${money(it.min)}</td>
         <td><span class="chip ${chip(it.status)}">${esc(it.status)}</span></td><td class="muted">${esc(it.result)}</td><td>${btn}</td></tr>`;
     }).join('');
     const html = v.items.length
       ? `<div class="table-scroll"><table><tr><th>사진</th><th>상품</th><th class="num">개수</th><th class="num">최소 가격</th><th>상태</th><th>결과</th><th></th></tr>${rows}</table></div>
-         <div class="hint">상품을 더하거나 고치려면 구글 시트의 [상품] 탭에 적으면 돼요.</div>`
-      : '<div class="muted">구글 시트의 [상품] 탭에 상품을 적어 주세요.</div>';
+         <div class="hint">[비활성화]한 상품은 지워지지 않고 경매에서만 빠져요. [다시 켜기]로 되살릴 수 있어요.</div>`
+      : '<div class="muted">[＋ 상품 추가]를 눌러 상품을 넣어 주세요.</div>';
     const box = document.getElementById('itemTable');
-    if (box.innerHTML === html) return;
+    if (box._html === html) return;   // 바뀐 게 없으면 다시 그리지 않음 (사진 깜빡임 방지)
+    box._html = html;
     box.innerHTML = html;
     box.querySelectorAll('[data-start]').forEach(b => b.onclick = async () => {
       const it = v.items.find(x => x.id === Number(b.dataset.start));
@@ -786,18 +796,63 @@ function Teacher() {
         act('startItem', { itemId: it.id, seconds: secs }, '입찰을 시작했어요.');
     });
     box.querySelectorAll('[data-photo]').forEach(b => b.onclick = () => pickPhoto(Number(b.dataset.photo)));
-    box.querySelectorAll('[data-unphoto]').forEach(b => b.onclick = async () => {
-      const it = v.items.find(x => x.id === Number(b.dataset.unphoto));
-      if (await ask({ title: `${it.name} 사진을 뺄까요?`, ok: '빼기', kind: 'danger' })) act('clearPhoto', { itemId: it.id }, '사진을 뺐어요.');
+    const byId = id => v.items.find(x => x.id === Number(id));
+    box.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => itemForm(byId(b.dataset.edit)));
+    box.querySelectorAll('[data-on]').forEach(b => b.onclick = () => act('enableItem', { itemId: Number(b.dataset.on) }, '다시 켰어요.'));
+    box.querySelectorAll('[data-off]').forEach(b => b.onclick = async () => {
+      const it = byId(b.dataset.off);
+      if (await ask({ title: `${it.name} 비활성화`, body: '경매 목록에서 빠져요. 지워지는 건 아니라서 [다시 켜기]로 되살릴 수 있어요.', ok: '비활성화' }))
+        act('disableItem', { itemId: it.id }, '비활성화했어요.');
     });
     box.querySelectorAll('[data-undo]').forEach(b => b.onclick = async () => {
       const it = v.items.find(x => x.id === Number(b.dataset.undo));
       const fail = it.status === '유찰';
       const ok = await ask({ title: fail ? `${it.name} 다시 경매` : `${it.name} 결과 되돌리기`, ok: fail ? '대기로 돌리기' : '되돌리기', kind: 'danger',
-        body: fail ? '[대기]로 돌아가요. 최소 가격을 낮추려면 시트 [상품] 탭에서 먼저 고쳐 주세요.'
+        body: fail ? '[대기]로 돌아가요. 최소 가격을 낮추려면 [수정]을 누르면 돼요.'
                    : '낙찰자에게 화폐를 돌려주고(잔액 복구) 낙찰 기록과 쪽지를 지운 뒤 [대기]로 돌아가요.\n이미 실물 화폐를 받았다면 돌려주세요.' });
       if (ok) act('undoResult', { itemId: it.id }, '되돌렸어요.');
     });
+  }
+
+  /* ---------- 상품 추가·수정 창 ---------- */
+  function itemForm(it) {
+    let dataUrl = '';
+    const m = openModal(`<h3>${it ? '상품 수정' : '상품 추가'}</h3>
+      <label class="lbl" for="fName">상품 이름</label><input class="field" id="fName" maxlength="40" autocomplete="off" value="${esc(it ? it.name : '')}">
+      <div class="row" style="flex-wrap:nowrap">
+        <div class="grow"><label class="lbl" for="fCount">개수</label><input class="field" id="fCount" inputmode="numeric" autocomplete="off" value="${it ? it.count : 1}"></div>
+        <div class="grow"><label class="lbl" for="fMin">최소 가격 (${esc(UNIT)})</label><input class="field" id="fMin" inputmode="numeric" autocomplete="off" value="${it ? it.min : ''}"></div>
+      </div>
+      <label class="lbl" for="fPhoto">사진 (없어도 돼요)</label>
+      <div id="fPrev">${it ? photoImg(it.photo, 'item-photo', it.name) : ''}</div>
+      <input type="file" id="fPhoto" accept="image/*">
+      <div class="err" id="fErr"></div>
+      <div class="acts"><button class="btn ghost" id="fCancel">취소</button><button class="btn" id="fOk">${it ? '저장' : '추가'}</button></div>`);
+    const $ = id => m.querySelector('#' + id);
+    const err = t => { $('fErr').textContent = t; };
+    $('fCancel').onclick = closeModal;
+    $('fPhoto').onchange = async () => {
+      const f = $('fPhoto').files[0];
+      dataUrl = ''; err('');
+      if (!f) { $('fPrev').innerHTML = it ? photoImg(it.photo, 'item-photo', it.name) : ''; return; }
+      $('fOk').disabled = true;
+      try { dataUrl = await shrinkImage(f, 1000, 0.82); $('fPrev').innerHTML = `<img class="item-photo" src="${dataUrl}" alt="">`; }
+      catch (e) { $('fPhoto').value = ''; err('이 사진은 열 수 없어요. JPG나 PNG로 다시 골라 주세요.'); }
+      $('fOk').disabled = false;
+    };
+    $('fOk').onclick = async () => {
+      const name = $('fName').value.trim(), num = id => $(id).value.replace(/[,\s]/g, '');
+      const count = num('fCount'), min = num('fMin');
+      if (!name) return err('상품 이름을 적어 주세요.');
+      if (!/^\d+$/.test(count) || Number(count) < 1) return err('개수는 1 이상 숫자로 적어 주세요.');
+      if (!/^\d+$/.test(min)) return err('최소 가격을 숫자로 적어 주세요.');
+      err('');
+      const args = { name, count, min };
+      if (dataUrl) args.dataUrl = dataUrl;
+      if (it) args.itemId = it.id;
+      if (await act(it ? 'editItem' : 'addItem', args, it ? '저장했어요.' : `${name} 추가했어요.`)) closeModal();   // 실패하면 적은 내용을 그대로 둠
+    };
+    $('fName').focus();
   }
 
   /* ---------- 사진 올리기 (긴 쪽 1000px로 줄여서 보냄) ---------- */
