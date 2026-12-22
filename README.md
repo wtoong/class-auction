@@ -2,6 +2,26 @@
 
 학급 화폐로 하는 비공개(밀봉) 경매 웹앱입니다. 화면은 GitHub Pages, 데이터는 구글 시트(Apps Script)에 있습니다.
 
+## 바로가기
+
+| 화면 | 주소 | 어디서 여나요 |
+| --- | --- | --- |
+| 👩‍🏫 **선생님 화면** | https://wtoong.github.io/class-auction/?page=teacher | 선생님 PC·태블릿 (비밀번호 필요) |
+| 📺 **전광판** | https://wtoong.github.io/class-auction/?page=board | 교실 TV |
+| 📱 **학생 화면** | https://wtoong.github.io/class-auction/ | 아이들 태블릿 (번호와 PIN 필요, 전광판 QR로도 접속) |
+
+| 관리할 때 | 주소 |
+| --- | --- |
+| 구글 시트 (학생·상품·설정) | https://sheets.google.com 에서 경매 시트 열기 |
+| Apps Script (코드 붙여 넣기·배포) | 경매 시트 → 확장 프로그램 → Apps Script |
+| Code.gs 복사 | https://github.com/wtoong/class-auction/blob/main/apps-script/Code.gs |
+| 상품 사진 폴더 | https://github.com/wtoong/class-auction/tree/main/images |
+
+- 선생님 비밀번호: 시트 [설정] 탭
+- 학생 PIN: 시트 [학생] 탭 C열, 또는 선생님 화면의 [🔑 PIN 카드]
+
+## 파일
+
 | 파일 | 어디에 쓰나요 |
 | --- | --- |
 | `index.html` | GitHub Pages 화면 (학생 · 선생님 `?page=teacher` · 전광판 `?page=board`) |
