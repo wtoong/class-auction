@@ -36,10 +36,36 @@ function onOpen() {
     .addItem('① 처음 설정하기', 'setupSheets')
     .addItem('웹 주소 보기', 'showUrls')
     .addItem('빈 PIN 채우기', 'fillPins')
+    .addItem('사진 올리기 권한 허용 (처음 한 번)', 'allowPhotoUpload')
     .addSeparator()
     .addItem('새 경매 준비 (기록 보관 후 비우기)', 'newAuction')
     .addToUi();
   try { applyStudentHints_(); } catch (e) {}
+  try { ensureItemPhotoHeader_(); } catch (e) {}
+}
+
+/** [상품] 탭 F열에 '사진' 머리글이 없으면 붙임 (예전에 만든 시트용) */
+function ensureItemPhotoHeader_() {
+  var sh = SpreadsheetApp.getActive().getSheetByName(SH.ITEM);
+  if (!sh) return;
+  var f1 = sh.getRange(1, 6);
+  if (String(f1.getValue()).trim() === '') {
+    f1.setValue('사진');
+    f1.setFontWeight('bold');
+    f1.setBackground('#fff3c4');
+  }
+  f1.setNote('선택. 선생님 화면의 [📷 사진] 버튼으로 올리면 자동으로 채워져요.\n직접 적을 때는 https:// 로 시작하는 사진 주소나, GitHub images 폴더에 올린 파일 이름(예: hand-cream.jpg)을 적어요.');
+}
+
+/** 메뉴에서 한 번 실행하면 사진을 구글 드라이브에 저장할 권한을 허용하게 됨 */
+function allowPhotoUpload() {
+  photoFolder_();
+  SpreadsheetApp.getUi().alert('사진 올리기 준비 완료! 이제 선생님 화면에서 [📷 사진]을 쓸 수 있어요.\n(Apps Script에서 [배포 → 배포 관리 → 새 버전]도 꼭 해 주세요)');
+}
+function photoFolder_() {
+  var name = '우리 반 경매 사진';
+  var it = DriveApp.getFoldersByName(name);
+  return it.hasNext() ? it.next() : DriveApp.createFolder(name);
 }
 
 /** [학생] 탭: 이름이 필수라는 걸 머리글·메모·색으로 보여 줌 */
@@ -89,13 +115,14 @@ function setupSheets() {
     stu.getRange(2, 1, rows.length, 6).setValues(rows);
   }
 
-  var item = ensureSheet_(ss, SH.ITEM, ['상품명', '개수', '최소 가격', '상태', '결과']);
+  var item = ensureSheet_(ss, SH.ITEM, ['상품명', '개수', '최소 가격', '상태', '결과', '사진']);
   if (item.getLastRow() < 2) {
     item.getRange(2, 1, 2, 5).setValues([
       ['연필 세트', 3, 30, I_WAIT, ''],
       ['간식 쿠폰', 1, 50, I_WAIT, '']
     ]);
   }
+  ensureItemPhotoHeader_();
 
   applyStudentHints_();
   ensureSheet_(ss, SH.BID, ['시각', '상품행', '상품명', '라운드', '학생번호', '이름', '금액']);
@@ -220,7 +247,7 @@ function studentView(no, pin) {
   };
   if (st.phase === 'BIDDING' || st.phase === 'REVIEW') {
     var item = cItem_(st.itemId);
-    v.item = { id: item.id, name: item.name, count: item.count, min: item.min };
+    v.item = { id: item.id, name: item.name, count: item.count, min: item.min, photo: item.photo };
     v.round = st.round;
   }
   if (st.phase === 'BIDDING') {
@@ -409,6 +436,30 @@ function teacherAction(pw, action, a) {
         break;
       }
 
+      case 'uploadPhoto': {
+        var target = findItem_(toInt_(a.itemId));
+        var m = /^data:image\/(jpeg|png|webp);base64,(.+)$/.exec(String(a.dataUrl || ''));
+        if (!m) throw new Error('사진 파일만 올릴 수 있어요.');
+        if (m[2].length > 4000000) throw new Error('사진이 너무 커요.');
+        var blob = Utilities.newBlob(Utilities.base64Decode(m[2]), 'image/' + m[1], target.name + '.' + (m[1] === 'jpeg' ? 'jpg' : m[1]));
+        var file;
+        try { file = photoFolder_().createFile(blob); }
+        catch (e) { throw new Error('사진 저장 권한이 없어요. 시트 메뉴 [🔨 경매 → 사진 올리기 권한 허용]을 먼저 눌러 주세요.'); }
+        try { file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); }
+        catch (e) { throw new Error('사진을 공개 링크로 바꾸지 못했어요. 학교 계정이면 개인 Gmail 계정으로 써 주세요.'); }
+        ensureItemPhotoHeader_();
+        sheet_(SH.ITEM).getRange(target.id, 6).setValue('https://drive.google.com/thumbnail?id=' + file.getId() + '&sz=w1000');
+        clearCache_();
+        break;
+      }
+
+      case 'clearPhoto': {
+        var t2 = findItem_(toInt_(a.itemId));
+        sheet_(SH.ITEM).getRange(t2.id, 6).setValue('');
+        clearCache_();
+        break;
+      }
+
       case 'togglePaid': {
         var row = toInt_(a.row);
         var rs = sheet_(SH.RES);
@@ -445,7 +496,7 @@ function boardView() {
   };
   if ((st.phase === 'BIDDING' || st.phase === 'REVIEW') && st.itemId) {
     var item = cItem_(st.itemId);
-    v.item = { name: item.name, count: item.count, min: item.min };
+    v.item = { name: item.name, count: item.count, min: item.min, photo: item.photo };
     v.round = st.round;
   }
   if (st.phase === 'BIDDING') {
@@ -616,13 +667,13 @@ function publicResults_() {
     if (it.status === I_DONE) {
       var w = res.filter(function (r) { return r.itemId === it.id; });
       out.push({
-        item: it.name, count: it.count,
+        item: it.name, count: it.count, photo: it.photo,
         winners: w.map(function (r) { return { no: r.no, name: r.name }; }),
         price: w.length ? w[0].price : 0,
         unsold: Math.max(0, it.count - w.length)
       });
     } else if (it.status === I_FAIL) {
-      out.push({ item: it.name, count: it.count, winners: [], price: 0, unsold: it.count, fail: true });
+      out.push({ item: it.name, count: it.count, photo: it.photo, winners: [], price: 0, unsold: it.count, fail: true });
     }
   });
   return out;
@@ -663,14 +714,15 @@ function readStudents_() {
 }
 function readItems_() {
   var out = [];
-  rows_(SH.ITEM, 5).forEach(function (r, i) {
+  rows_(SH.ITEM, 6).forEach(function (r, i) {
     if (String(r[0]).trim() === '') return;
     out.push({
       id: i + 2, name: String(r[0]).trim(),
       count: Math.max(1, toInt_(r[1]) || 1),
       min: Math.max(0, toInt_(r[2])),
       status: String(r[3] || '').trim() || I_WAIT,
-      result: String(r[4] || '')
+      result: String(r[4] || ''),
+      photo: String(r[5] || '').trim()
     });
   });
   return out;

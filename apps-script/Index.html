@@ -63,6 +63,12 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   .wallet { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .wallet .amt { font-size: 28px; font-weight: 800; letter-spacing: -0.02em; }
   .item-hero { border-radius: 16px; background: var(--amber-soft); padding: 16px; margin: 12px 0; }
+  .item-photo { display: block; width: 100%; max-height: 220px; object-fit: contain; background: #fff;
+    border-radius: 12px; margin-bottom: 12px; }
+  .thumb { width: 44px; height: 44px; object-fit: cover; border-radius: 8px; background: #fff; border: 1px solid var(--line); flex: none; }
+  .thumb.lg { width: 64px; height: 64px; }
+  .res .t .nm { display: flex; align-items: center; gap: 10px; }
+  .photo-cell { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .item-hero .name { font-size: 24px; font-weight: 800; letter-spacing: -0.02em; }
   .item-hero .meta { margin-top: 6px; display: flex; gap: 8px; flex-wrap: wrap; }
   .countdown { font-variant-numeric: tabular-nums; font-weight: 800; font-size: 44px; letter-spacing: -0.02em; }
@@ -119,6 +125,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   /* 전광판 */
   .board { display: grid; grid-template-columns: 1.6fr 1fr; gap: 16px; }
   .board .stage { min-height: 70vh; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; }
+  .board .stage .item-photo { max-height: 34vh; max-width: 90%; margin: 0 auto 10px; background: transparent; }
   .board .stage .item-name { font-size: 56px; font-weight: 900; letter-spacing: -0.03em; }
   .board .stage .countdown { font-size: 120px; }
   .board .stage .sub { font-size: 24px; color: var(--muted); margin-top: 8px; }
@@ -235,6 +242,19 @@ function poller(fn, intervalFn) {
   return { start() { clearTimeout(timer); loop(); } };
 }
 
+/** 사진 칸 값 → 이미지 주소 (https 주소 그대로, 아니면 GitHub images 폴더의 파일 이름) */
+function photoUrl(p) {
+  p = String(p || '').trim();
+  if (!p) return '';
+  if (/^https:\/\//i.test(p)) return p;
+  if (/^[\w.\- ()가-힣]+$/.test(p)) return BASE.replace(/[^/]*$/, '') + 'images/' + encodeURIComponent(p);
+  return '';
+}
+function photoImg(p, cls, alt) {
+  const u = photoUrl(p);
+  return u ? `<img class="${cls}" src="${esc(u)}" alt="${esc(alt || '')}" loading="lazy" onerror="this.style.display='none'">` : '';
+}
+
 function qrInto(el, text, size) {
   el.innerHTML = '';
   if (!text) { el.innerHTML = '<div class="muted">아직 배포 주소가 없어요</div>'; return; }
@@ -252,14 +272,14 @@ function resultsHtml(results, myNo) {
   if (!results || !results.length) return '<div class="muted">아직 발표된 결과가 없어요.</div>';
   return '<div class="res-list">' + results.slice().reverse().map(r => {
     if (r.fail) {
-      return `<div class="res fail"><div class="t"><span>${esc(r.item)}</span><span class="chip none">유찰</span></div>
+      return `<div class="res fail"><div class="t"><span class="nm">${photoImg(r.photo, 'thumb', r.item)}${esc(r.item)}</span><span class="chip none">유찰</span></div>
         <div class="hint">최소 가격 이상 낸 사람이 없었어요.</div></div>`;
     }
     const mine = myNo != null && r.winners.some(w => w.no === myNo);
     const chips = r.winners.map(w => `<span class="chip ${w.no === myNo ? 'ok' : 'blue'}">${esc(w.name)}</span>`).join('');
     const each = r.winners.length > 1 ? '각 ' : '';
     return `<div class="res ${mine ? 'mine' : ''}">
-      <div class="t"><span>${esc(r.item)}${r.count > 1 ? ' <span class="muted">×' + r.count + '</span>' : ''}</span><span>${each}${money(r.price)}</span></div>
+      <div class="t"><span class="nm">${photoImg(r.photo, 'thumb', r.item)}<span>${esc(r.item)}${r.count > 1 ? ' <span class="muted">×' + r.count + '</span>' : ''}</span></span><span>${each}${money(r.price)}</span></div>
       <div class="w">${chips}${r.unsold ? `<span class="chip none">${r.unsold}개 유찰</span>` : ''}</div>
       ${mine ? `<div class="hint" style="color:var(--ok);font-weight:700">🎉 낙찰! ${money(r.price)}을 들고 선생님께 가요.</div>` : ''}
     </div>`;
@@ -356,7 +376,7 @@ function Student() {
       <span class="chip ${s === '승인' ? 'ok' : s === '확인대기' ? 'pend' : 'none'}">${s === '승인' ? '확인 완료' : s === '확인대기' ? '선생님 확인 중' : '미등록'}</span></div>`;
     document.getElementById('results').innerHTML = resultsHtml(v.results, v.me.no);
 
-    const key = [v.phase, v.round, v.item && v.item.id, v.deadline, s, v.mySubmitted, v.isCandidate, v.me.balance, v.me.declared, v.minBid].join('|');
+    const key = [v.phase, v.round, v.item && v.item.id, v.item && v.item.photo, v.deadline, s, v.mySubmitted, v.isCandidate, v.me.balance, v.me.declared, v.minBid].join('|');
     if (key === mainKey) return;
     mainKey = key;
     const main = document.getElementById('main');
@@ -388,11 +408,12 @@ function Student() {
       return info('🙅', '이번 경매에는 참여할 수 없어요', '등록 시간에 화폐를 등록하지 않았어요. 결과는 아래에서 볼 수 있어요.');
     }
     if (v.phase === 'READY') return info('⏳', '다음 상품을 기다려요', '선생님이 상품을 고르면 쪽지를 낼 수 있어요.');
-    if (v.phase === 'REVIEW') return info('🧮', '선생님이 결과를 확인하고 있어요', `<b>${esc(v.item.name)}</b> 결과를 곧 발표해요.`);
+    if (v.phase === 'REVIEW') return info('🧮', '선생님이 결과를 확인하고 있어요', `<b>${esc(v.item.name)}</b> 결과를 곧 발표해요.`) + (photoUrl(v.item.photo) ? `<div style="margin-top:12px">${photoImg(v.item.photo, 'item-photo', v.item.name)}</div>` : '');
 
     // BIDDING
     const it = v.item;
     const hero = `<div class="item-hero">
+        ${photoImg(it.photo, 'item-photo', it.name)}
         <div class="row" style="justify-content:space-between">
           <div><div class="name">${esc(it.name)}</div>
             <div class="meta"><span class="chip blue">${it.count}개</span>${v.minBid != null ? `<span class="chip pend">최소 ${money(v.minBid)}</span>` : ''}
@@ -557,7 +578,7 @@ function Teacher() {
 
   /* ---------- 지금 할 일 ---------- */
   function renderAction() {
-    const key = [v.phase, v.round, v.item && v.item.id, v.deadline, JSON.stringify(v.proposal || null),
+    const key = [v.phase, v.round, v.item && v.item.id, v.item && v.item.photo, v.deadline, JSON.stringify(v.proposal || null),
       v.phase === 'REG' ? JSON.stringify(counts()) : '', v.phase === 'READY' ? v.items.map(i => i.status).join() : ''].join('|');
     const box = document.getElementById('action');
     if (v.phase === 'BIDDING') {
@@ -600,7 +621,7 @@ function Teacher() {
       const r2 = v.round === 2;
       return `<div class="row" style="justify-content:space-between;align-items:flex-start">
           <div><h2>${r2 ? '🔥 동점 재입찰 중' : '② 입찰 중'}</h2>
-            <div class="item-hero" style="margin:8px 0 0"><div class="name">${esc(it.name)}</div>
+            <div class="item-hero" style="margin:8px 0 0">${photoImg(it.photo, 'item-photo', it.name)}<div class="name">${esc(it.name)}</div>
             <div class="meta"><span class="chip blue">${it.count}개</span><span class="chip pend">최소 ${money(r2 ? v.tieAmount : it.min)}</span></div>
             ${r2 ? `<div class="hint">대상: ${v.candidates.map(c => esc(c.name)).join(', ')}</div>` : ''}</div></div>
           <div class="center"><div class="muted">남은 시간</div><div class="countdown" data-deadline="${v.deadline}">${fmtLeft(v.deadline - serverNow())}</div>
@@ -644,7 +665,7 @@ function Teacher() {
         <div class="muted">낙찰자 모두 ${money(p.price)}을 내요.</div>
         <div style="margin-top:12px"><button class="btn xl ok" id="aConfirm" disabled>확정하고 발표</button></div>`;
     }
-    return `<h2>③ 결과 확인 — ${esc(it.name)} <span class="muted" style="font-size:15px">${it.count}개 · 최소 ${money(it.min)}${v.round === 2 ? ' · 재입찰' : ''}</span></h2>
+    return `<div class="row" style="flex-wrap:nowrap">${photoImg(it.photo, 'thumb lg', it.name)}<h2 style="margin:0">③ 결과 확인 — ${esc(it.name)} <span class="muted" style="font-size:15px">${it.count}개 · 최소 ${money(it.min)}${v.round === 2 ? ' · 재입찰' : ''}</span></h2></div>
       ${rank}<div class="proposal">${prop}</div>
       <div style="margin-top:10px"><button class="btn sm danger-ghost" id="aCancel">이 상품 입찰 취소 (처음부터 다시)</button></div>`;
   }
@@ -736,11 +757,14 @@ function Teacher() {
       if (it.status === '대기') btn = `<button class="btn sm amber" data-start="${it.id}" ${canStart ? '' : 'disabled'}>입찰 시작</button>`;
       else if (it.status === '낙찰') btn = `<button class="btn sm ghost" data-undo="${it.id}" ${canStart ? '' : 'disabled'}>되돌리기</button>`;
       else if (it.status === '유찰') btn = `<button class="btn sm ghost" data-undo="${it.id}" ${canStart ? '' : 'disabled'}>다시 경매</button>`;
-      return `<tr><td><b>${esc(it.name)}</b></td><td class="num">${it.count}개</td><td class="num">${money(it.min)}</td>
+      const ph = `<div class="photo-cell">${photoImg(it.photo, 'thumb', it.name)}
+          <button class="btn sm ghost" data-photo="${it.id}">📷 ${it.photo ? '바꾸기' : '사진'}</button>
+          ${it.photo ? `<button class="link" data-unphoto="${it.id}">빼기</button>` : ''}</div>`;
+      return `<tr><td>${ph}</td><td><b>${esc(it.name)}</b></td><td class="num">${it.count}개</td><td class="num">${money(it.min)}</td>
         <td><span class="chip ${chip(it.status)}">${esc(it.status)}</span></td><td class="muted">${esc(it.result)}</td><td>${btn}</td></tr>`;
     }).join('');
     const html = v.items.length
-      ? `<div class="table-scroll"><table><tr><th>상품</th><th class="num">개수</th><th class="num">최소 가격</th><th>상태</th><th>결과</th><th></th></tr>${rows}</table></div>
+      ? `<div class="table-scroll"><table><tr><th>사진</th><th>상품</th><th class="num">개수</th><th class="num">최소 가격</th><th>상태</th><th>결과</th><th></th></tr>${rows}</table></div>
          <div class="hint">상품을 더하거나 고치려면 구글 시트의 [상품] 탭에 적으면 돼요.</div>`
       : '<div class="muted">구글 시트의 [상품] 탭에 상품을 적어 주세요.</div>';
     const box = document.getElementById('itemTable');
@@ -751,6 +775,11 @@ function Teacher() {
       if (await ask({ title: `${it.name} 입찰 시작`, body: `${it.count}개 · 최소 ${it.min}${UNIT} · ${secs}초 동안 쪽지를 받아요.`, ok: '시작', kind: 'amber' }))
         act('startItem', { itemId: it.id, seconds: secs }, '입찰을 시작했어요.');
     });
+    box.querySelectorAll('[data-photo]').forEach(b => b.onclick = () => pickPhoto(Number(b.dataset.photo)));
+    box.querySelectorAll('[data-unphoto]').forEach(b => b.onclick = async () => {
+      const it = v.items.find(x => x.id === Number(b.dataset.unphoto));
+      if (await ask({ title: `${it.name} 사진을 뺄까요?`, ok: '빼기', kind: 'danger' })) act('clearPhoto', { itemId: it.id }, '사진을 뺐어요.');
+    });
     box.querySelectorAll('[data-undo]').forEach(b => b.onclick = async () => {
       const it = v.items.find(x => x.id === Number(b.dataset.undo));
       const fail = it.status === '유찰';
@@ -759,6 +788,31 @@ function Teacher() {
                    : '낙찰자에게 화폐를 돌려주고(잔액 복구) 낙찰 기록과 쪽지를 지운 뒤 [대기]로 돌아가요.\n이미 실물 화폐를 받았다면 돌려주세요.' });
       if (ok) act('undoResult', { itemId: it.id }, '되돌렸어요.');
     });
+  }
+
+  /* ---------- 사진 올리기 (긴 쪽 1000px로 줄여서 보냄) ---------- */
+  function pickPhoto(itemId) {
+    const inp = document.createElement('input');
+    inp.type = 'file'; inp.accept = 'image/*';
+    inp.onchange = async () => {
+      const f = inp.files && inp.files[0];
+      if (!f) return;
+      let dataUrl;
+      try { dataUrl = await shrinkImage(f, 1000, 0.82); }
+      catch (e) { toast('이 사진은 열 수 없어요. JPG나 PNG로 다시 골라 주세요.', 'error'); return; }
+      act('uploadPhoto', { itemId, dataUrl }, '사진을 올렸어요.');
+    };
+    inp.click();
+  }
+  async function shrinkImage(file, maxSide, quality) {
+    const bmp = await createImageBitmap(file);
+    const k = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    g.drawImage(bmp, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', quality);
   }
 
   /* ---------- 결과·지불 ---------- */
@@ -820,7 +874,7 @@ function Board() {
     syncClock(v.now); UNIT = v.unit;
     if (!qrDone) { qrInto(document.getElementById('bq'), BASE, 220); qrDone = BASE; }
     document.getElementById('bres').innerHTML = resultsHtml(v.results, null);
-    const key = [v.phase, v.round, v.item && v.item.name, v.deadline, v.submitted, v.eligible, JSON.stringify(v.counts)].join('|');
+    const key = [v.phase, v.round, v.item && v.item.name, v.item && v.item.photo, v.deadline, v.submitted, v.eligible, JSON.stringify(v.counts)].join('|');
     if (key === stageKey) return;
     stageKey = key;
     document.getElementById('stage').innerHTML = stageHtml();
@@ -831,9 +885,10 @@ function Board() {
     if (v.phase === 'IDLE') return big('⏳', '곧 경매가 시작돼요', '');
     if (v.phase === 'REG') return big('💰', '화폐 등록 시간', `내 화폐를 세어서 태블릿에 적어요 · 확인 완료 ${v.counts.ok} / ${v.counts.total}명`);
     if (v.phase === 'READY') return big('🎁', '다음 상품을 기다려요', '');
-    if (v.phase === 'REVIEW') return big('🧮', '결과 확인 중…', esc(v.item.name));
+    if (v.phase === 'REVIEW') return photoImg(v.item.photo, 'item-photo', v.item.name) + big('🧮', '결과 확인 중…', esc(v.item.name));
     const it = v.item;
     return `${v.round === 2 ? '<span class="chip live" style="font-size:20px;padding:8px 16px">동점 재입찰</span>' : ''}
+      ${photoImg(it.photo, 'item-photo', it.name)}
       <div class="item-name">${esc(it.name)}</div>
       <div class="sub">${it.count}개 · 최소 ${money(it.min)}</div>
       <div class="countdown" data-deadline="${v.deadline}">${fmtLeft(v.deadline - serverNow())}</div>

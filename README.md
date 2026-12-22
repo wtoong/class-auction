@@ -6,6 +6,7 @@
 | --- | --- |
 | `index.html` | GitHub Pages 화면 (학생 · 선생님 `?page=teacher` · 전광판 `?page=board`) |
 | `apps-script/Code.gs` | 구글 시트 → 확장 프로그램 → Apps Script 의 `Code.gs` |
+| `images/` | 상품 사진. 시트 [상품] 탭 '사진' 칸에 파일 이름을 적으면 보여요 |
 | `apps-script/Index.html` | Apps Script 의 `Index` 파일 (Apps Script 주소로 직접 열 때 사용) |
 
 ## 설정
