@@ -272,6 +272,7 @@ function studentView(no, pin) {
     me: { no: me.no, name: me.name, status: me.status, declared: me.declared, balance: me.balance },
     results: publicResults_()
   };
+  v.last = lastResult_(st, v.results);
   if (st.phase === 'BIDDING' || st.phase === 'REVIEW') {
     var item = cItem_(st.itemId);
     v.item = { id: item.id, name: item.name, count: item.count, min: item.min, photo: item.photo };
@@ -554,6 +555,7 @@ function boardView() {
       total: students.length
     }
   };
+  v.last = lastResult_(st, v.results);
   if ((st.phase === 'BIDDING' || st.phase === 'REVIEW') && st.itemId) {
     var item = cItem_(st.itemId);
     v.item = { name: item.name, count: item.count, min: item.min, photo: item.photo };
@@ -635,7 +637,7 @@ function confirm_(st, a, unit) {
 
   if (p.type === 'NONE') {
     setItemStatus_(item.id, I_FAIL, '입찰자 없음');
-    commit_({ phase: 'READY' });
+    commit_({ phase: 'READY', lastItemId: item.id });
     return;
   }
   if (p.type === 'REBID') throw new Error('1등이 동점이에요. [재입찰 시작]을 먼저 눌러 주세요.');
@@ -671,7 +673,7 @@ function confirm_(st, a, unit) {
   var names = winners.map(function (n) { return byNo[n].name; }).join(', ');
   var text = names + ' · ' + (winners.length > 1 ? '각 ' : '') + price + unit + (unsold ? ' · ' + unsold + '개 유찰' : '');
   setItemStatus_(item.id, I_DONE, text);
-  commit_({ phase: 'READY' });
+  commit_({ phase: 'READY', lastItemId: item.id });   // 다음 상품 전까지 낙찰 발표 화면에 보여 줄 상품
 }
 
 /* ---------- 상태 (스크립트 속성 + 캐시) ---------- */
@@ -721,19 +723,24 @@ function cCurBids_(st) {
   return cached_(bidKey_(st), function () { return readBids_(st.itemId, st.round); });
 }
 
+/** 방금 확정한 상품의 결과 (되돌리면 사라짐) */
+function lastResult_(st, results) {
+  if (st.phase !== 'READY' || !st.lastItemId) return null;
+  return results.filter(function (r) { return r.id === st.lastItemId; })[0] || null;
+}
 function publicResults_() {
   var res = cResults_(), out = [];
   cItems_().forEach(function (it) {
     if (it.status === I_DONE) {
       var w = res.filter(function (r) { return r.itemId === it.id; });
       out.push({
-        item: it.name, count: it.count, photo: it.photo,
+        id: it.id, item: it.name, count: it.count, photo: it.photo,
         winners: w.map(function (r) { return { no: r.no, name: r.name }; }),
         price: w.length ? w[0].price : 0,
         unsold: Math.max(0, it.count - w.length)
       });
     } else if (it.status === I_FAIL) {
-      out.push({ item: it.name, count: it.count, photo: it.photo, winners: [], price: 0, unsold: it.count, fail: true });
+      out.push({ id: it.id, item: it.name, count: it.count, photo: it.photo, winners: [], price: 0, unsold: it.count, fail: true });
     }
   });
   return out;

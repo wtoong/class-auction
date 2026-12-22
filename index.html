@@ -95,6 +95,16 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   .checks label { display: flex; gap: 10px; align-items: center; background: #fff; padding: 10px 12px; border-radius: 12px; font-weight: 700; cursor: pointer; }
   .checks input { width: 22px; height: 22px; }
   .table-scroll { overflow-x: auto; }
+  /* 낙찰 발표 */
+  .announce { text-align: center; width: 100%; }
+  .announce .a-item { font-size: 20px; font-weight: 700; }
+  .announce .a-label { margin-top: 10px; color: var(--ok); font-weight: 800; font-size: 18px; }
+  .announce .a-win { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 18px; font-size: 38px; font-weight: 900; letter-spacing: -0.02em; line-height: 1.25; }
+  .announce .a-price { font-size: 30px; font-weight: 800; color: var(--primary); margin-top: 4px; }
+  .board .announce .a-item { font-size: 36px; }
+  .board .announce .a-label { font-size: 30px; }
+  .board .announce .a-win { font-size: 72px; }
+  .board .announce .a-price { font-size: 56px; }
   /* 모달 */
   .modal-bg { position: fixed; inset: 0; background: rgba(20, 22, 30, .45); display: none; align-items: center; justify-content: center; padding: 16px; z-index: 50; }
   .modal-bg.show { display: flex; }
@@ -296,6 +306,28 @@ function resultsHtml(results, myNo) {
   }).join('') + '</div>';
 }
 
+/** 방금 확정된 결과. 새로고침해도 서버가 알려 주고, 예전 서버면 화면이 본 마지막 상품으로 찾음 */
+let seenItem = null;
+function lastResult(v) {
+  if (v.item) seenItem = v.item.name;
+  if (v.phase !== 'READY') return null;
+  if (v.last) return v.last;
+  return seenItem ? v.results.filter(r => r.item === seenItem).pop() || null : null;
+}
+/** 낙찰 발표 화면 (학생·전광판 공용) */
+function announceHtml(r, myNo) {
+  const photo = photoImg(r.photo, 'item-photo', r.item);
+  if (r.fail) return `<div class="announce">${photo}<div class="a-item">${esc(r.item)}</div><div class="a-win">유찰</div><div class="muted">이번에는 낸 사람이 없었어요.</div></div>`;
+  const mine = myNo != null && r.winners.some(w => w.no === myNo);
+  return `<div class="announce">${photo}
+    <div class="a-item">${esc(r.item)}</div>
+    <div class="a-label">🎉 ${mine ? '축하해요! 낙찰됐어요' : '낙찰'}</div>
+    <div class="a-win">${r.winners.map(w => `<span>${esc(w.name)}</span>`).join('')}</div>
+    <div class="a-price">${r.winners.length > 1 ? '각 ' : ''}${money(r.price)}</div>
+    ${r.unsold ? `<div class="muted">${r.unsold}개는 유찰됐어요.</div>` : ''}
+    ${mine ? `<div class="done-box" style="margin-top:14px">${money(r.price)}을 들고 선생님께 가요.</div>` : ''}</div>`;
+}
+
 function ruleText(count) {
   return count > 1
     ? `${count}명이 낙찰돼요. 값은 모두 ${count + 1}등이 쓴 금액만 내요.`
@@ -386,7 +418,7 @@ function Student() {
       <span class="chip ${s === '승인' ? 'ok' : s === '확인대기' ? 'pend' : 'none'}">${s === '승인' ? '확인 완료' : s === '확인대기' ? '선생님 확인 중' : '미등록'}</span></div>`;
     document.getElementById('results').innerHTML = resultsHtml(v.results, v.me.no);
 
-    const key = [v.phase, v.round, v.item && v.item.id, v.item && v.item.photo, v.deadline, s, v.mySubmitted, v.isCandidate, v.me.balance, v.me.declared, v.minBid].join('|');
+    const key = [v.phase, v.round, v.item && v.item.id, v.item && v.item.photo, v.deadline, s, v.mySubmitted, v.isCandidate, v.me.balance, v.me.declared, v.minBid, JSON.stringify(lastResult(v))].join('|');
     if (key === mainKey) return;
     mainKey = key;
     const main = document.getElementById('main');
@@ -413,6 +445,8 @@ function Student() {
       if (s === '확인대기') return info('🔍', '선생님이 확인하고 있어요', `내가 적은 금액: <b>${money(v.me.declared)}</b><br>화폐를 들고 기다려요.`);
       return info('✅', '확인 완료!', `내 화폐 <b>${money(v.me.balance)}</b>으로 경매에 참여해요.`);
     }
+    const last = lastResult(v);
+    if (last) return announceHtml(last, v.me.no);
     if (s !== '승인') {
       if (s === '확인대기') return info('🔍', '선생님 확인을 기다리고 있어요', '확인이 끝나면 경매에 참여할 수 있어요.');
       return info('🙅', '이번 경매에는 참여할 수 없어요', '등록 시간에 화폐를 등록하지 않았어요. 결과는 아래에서 볼 수 있어요.');
@@ -939,7 +973,7 @@ function Board() {
     syncClock(v.now); UNIT = v.unit;
     if (!qrDone) { qrInto(document.getElementById('bq'), BASE, 220); qrDone = BASE; }
     document.getElementById('bres').innerHTML = resultsHtml(v.results, null);
-    const key = [v.phase, v.round, v.item && v.item.name, v.item && v.item.photo, v.deadline, v.submitted, v.eligible, JSON.stringify(v.counts)].join('|');
+    const key = [v.phase, v.round, v.item && v.item.name, v.item && v.item.photo, v.deadline, v.submitted, v.eligible, JSON.stringify(v.counts), JSON.stringify(lastResult(v))].join('|');
     if (key === stageKey) return;
     stageKey = key;
     document.getElementById('stage').innerHTML = stageHtml();
@@ -949,6 +983,8 @@ function Board() {
     const big = (e, t, s) => `<div class="big-emoji" style="font-size:90px">${e}</div><div class="item-name">${t}</div>${s ? `<div class="sub">${s}</div>` : ''}`;
     if (v.phase === 'IDLE') return big('⏳', '곧 경매가 시작돼요', '');
     if (v.phase === 'REG') return big('💰', '화폐 등록 시간', `내 화폐를 세어서 태블릿에 적어요 · 확인 완료 ${v.counts.ok} / ${v.counts.total}명`);
+    const last = lastResult(v);
+    if (last) return announceHtml(last, null);
     if (v.phase === 'READY') return big('🎁', '다음 상품을 기다려요', '');
     if (v.phase === 'REVIEW') return photoImg(v.item.photo, 'item-photo', v.item.name) + big('🧮', '결과 확인 중…', esc(v.item.name));
     const it = v.item;
