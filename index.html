@@ -95,6 +95,26 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   .checks label { display: flex; gap: 10px; align-items: center; background: #fff; padding: 10px 12px; border-radius: 12px; font-weight: 700; cursor: pointer; }
   .checks input { width: 22px; height: 22px; }
   .table-scroll { overflow-x: auto; }
+  /* 상품 목록 */
+  .cat-row { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+  .cat-row:last-child { border-bottom: 0; }
+  .cat-row .nm { flex: 1; font-weight: 700; word-break: keep-all; overflow-wrap: anywhere; }
+  .cat-row.done { opacity: .45; }
+  .cat-row .thumb { cursor: zoom-in; }
+  .board.catalog { grid-template-columns: 1fr 250px; }
+  .wrap.full { max-width: none; padding-bottom: 6px; }
+  .board.catalog .res-card { display: none; }
+  .board.catalog .stage { justify-content: flex-start; min-height: calc(100vh - 100px); padding: 16px; }
+  .cat-title { font-size: 34px; font-weight: 900; letter-spacing: -0.03em; }
+  .cat-sub { font-size: 20px; color: var(--muted); margin: 2px 0 12px; }
+  .cat-grid { display: grid; width: 100%; gap: 10px; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); }
+  .cat-card { border: 1px solid var(--line); border-radius: 14px; padding: 8px; display: flex; flex-direction: column; align-items: center; min-width: 0; }
+  .cat-pic { width: 100%; height: max(64px, calc((100vh - 215px) / var(--rows) - 104px)); display: flex; align-items: center; justify-content: center; font-size: 40px; }
+  .cat-img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; }
+  .cat-card .nm { text-align: center; font-weight: 800; font-size: clamp(13px, 1.1vw, 21px); line-height: 1.2; height: 2.4em; margin-top: 6px; overflow: hidden; display: flex; align-items: center; word-break: keep-all; overflow-wrap: anywhere; }
+  .cat-card .pr { font-weight: 900; font-size: 20px; color: var(--primary); white-space: nowrap; }
+  .cat-card .pr small { color: var(--muted); font-weight: 700; font-size: 14px; }
+  @media (max-width: 860px) { .board.catalog { grid-template-columns: 1fr; } .cat-grid { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); } .cat-pic { height: 110px; } }
   /* 낙찰 발표 */
   .announce { text-align: center; width: 100%; }
   .announce .a-item { font-size: 20px; font-weight: 700; }
@@ -270,9 +290,17 @@ function photoUrl(p) {
   if (/^[\w.\- ()가-힣]+$/.test(p)) return BASE.replace(/[^/]*$/, '') + 'images/' + encodeURIComponent(p);
   return '';
 }
+/** 사진이 잠깐 안 불러와지면 몇 초 뒤 다시 시도 (여러 태블릿이 한꺼번에 열 때 대비) */
+function photoRetry(img) {
+  const n = Number(img.dataset.n || 0) + 1, src = img.src;
+  if (n > 3) { img.style.display = 'none'; return; }
+  img.dataset.n = n;
+  setTimeout(() => { if (img.isConnected) { img.removeAttribute('src'); img.src = src; } }, n * 2000 + Math.random() * 1500);
+}
 function photoImg(p, cls, alt) {
-  const u = photoUrl(p);
-  return u ? `<img class="${cls}" src="${esc(u)}" alt="${esc(alt || '')}" loading="lazy" onerror="this.style.display='none'">` : '';
+  let u = photoUrl(p);
+  if (/^thumb|^cat-img/.test(cls)) u = u.replace(/([?&]sz=)w1000$/, '$1w400');   // 작은 사진은 작게 받아서 빠르게
+  return u ? `<img class="${cls}" src="${esc(u)}" alt="${esc(alt || '')}" loading="lazy" onerror="photoRetry(this)">` : '';
 }
 
 function qrInto(el, text, size) {
@@ -327,6 +355,8 @@ function announceHtml(r, myNo) {
     ${r.unsold ? `<div class="muted">${r.unsold}개는 유찰됐어요.</div>` : ''}
     ${mine ? `<div class="done-box" style="margin-top:14px">${money(r.price)}을 들고 선생님께 가요.</div>` : ''}</div>`;
 }
+
+const isDone = it => it.status === '낙찰' || it.status === '유찰';
 
 function ruleText(count) {
   return count > 1
@@ -384,6 +414,7 @@ function Student() {
       </div>
       <div class="card" id="wallet"></div>
       <div class="card" id="main"><div class="center muted">불러오는 중…</div></div>
+      <div class="card" id="catCard" style="display:none"></div>
       <div class="card"><h3>📢 낙찰 결과</h3><div id="results"></div></div>
     </div>`;
     document.getElementById('logout').onclick = async () => {
@@ -416,7 +447,9 @@ function Student() {
     w.innerHTML = `<div class="wallet"><div><div class="muted">내 화폐</div>
       <div class="amt">${s === '승인' ? money(v.me.balance) : '—'}</div></div>
       <span class="chip ${s === '승인' ? 'ok' : s === '확인대기' ? 'pend' : 'none'}">${s === '승인' ? '확인 완료' : s === '확인대기' ? '선생님 확인 중' : '미등록'}</span></div>`;
-    document.getElementById('results').innerHTML = resultsHtml(v.results, v.me.no);
+    const rs = document.getElementById('results'), rh = resultsHtml(v.results, v.me.no);
+    if (rs._html !== rh) { rs._html = rh; rs.innerHTML = rh; }
+    renderCatalog();
 
     const key = [v.phase, v.round, v.item && v.item.id, v.item && v.item.photo, v.deadline, s, v.mySubmitted, v.isCandidate, v.me.balance, v.me.declared, v.minBid, JSON.stringify(lastResult(v))].join('|');
     if (key === mainKey) return;
@@ -426,13 +459,39 @@ function Student() {
     bindMain(main);
   }
 
+  /** 상품 목록: 최소 가격이 낮은 것부터, 끝난 상품은 맨 아래에 흐리게 */
+  function renderCatalog() {
+    const card = document.getElementById('catCard'), all = v.catalog || [];
+    const left = all.filter(i => !isDone(i));
+    const now = v.item ? v.item.id : null;
+    const html = !all.length ? '' : `<h3 style="margin-bottom:2px">🎁 경매 상품 <span class="muted">남은 상품 ${left.length}개</span></h3>
+      <div class="hint" style="margin:0 0 6px">최소 가격이 낮은 것부터예요. 사진을 누르면 크게 보여요.</div>` +
+      left.concat(all.filter(isDone)).map(i => `<div class="cat-row ${isDone(i) ? 'done' : ''}">
+        ${photoImg(i.photo, 'thumb lg', i.name)}
+        <div class="nm">${esc(i.name)}${i.count > 1 ? ` <span class="chip blue">${i.count}개</span>` : ''}${i.id === now ? ' <span class="chip live">지금</span>' : ''}</div>
+        ${isDone(i) ? `<span class="chip none">${esc(i.status)}</span>` : `<span class="chip pend">최소 ${money(i.min)}</span>`}</div>`).join('');
+    if (card._html === html) return;
+    card._html = html;
+    card.style.display = html ? '' : 'none';
+    card.innerHTML = html;
+    card.querySelectorAll('.cat-row').forEach((row, k) => {
+      const img = row.querySelector('img'), it = left.concat(all.filter(isDone))[k];
+      if (img) img.onclick = () => {
+        const m = openModal(`<h3>${esc(it.name)}</h3>${photoImg(it.photo, 'item-photo', it.name)}
+          <div>${it.count}개 · 최소 ${money(it.min)}</div><div class="acts"><button class="btn ghost">닫기</button></div>`);
+        m.querySelector('.item-photo').style.maxHeight = '55vh';
+        m.querySelector('button').onclick = closeModal;
+      };
+    });
+  }
+
   function info(emoji, title, text) {
     return `<div class="center"><div class="big-emoji">${emoji}</div><h2>${title}</h2>${text ? `<div class="muted">${text}</div>` : ''}</div>`;
   }
 
   function mainHtml() {
     const s = v.me.status;
-    if (v.phase === 'IDLE') return info('⏳', '경매 준비 중', '선생님이 시작하면 화면이 바뀌어요.');
+    if (v.phase === 'IDLE') return info('⏳', '경매 준비 중', '선생님이 시작하면 화면이 바뀌어요.<br>그동안 아래 상품을 보고 무엇을 살지 생각해 봐요.');
     if (v.phase === 'REG') {
       if (s === '미등록') {
         return `<h2>💰 내 화폐 등록</h2>
@@ -803,7 +862,7 @@ function Teacher() {
     const chip = st => ({ '대기': 'none', '입찰중': 'live', '결과확인중': 'pend', '낙찰': 'ok', '유찰': 'none' }[st] || 'none');
     const bad = it => it.badPhoto || it.photo === 'CellImage';
     const edit = it => `<button class="btn sm ghost" data-edit="${it.id}">수정</button>`;
-    const list = v.items.filter(i => i.status !== '비활성').concat(v.items.filter(i => i.status === '비활성'));
+    const list = v.items.filter(i => i.status !== '비활성').sort((a, b) => a.min - b.min || a.id - b.id).concat(v.items.filter(i => i.status === '비활성'));
     const rows = list.map(it => {
       let btn = '';
       if (it.status === '대기') btn = `<button class="btn sm amber" data-start="${it.id}" ${canStart ? '' : 'disabled'}>입찰 시작</button> ${edit(it)} <button class="link" data-off="${it.id}">비활성화</button>`;
@@ -960,11 +1019,11 @@ function Teacher() {
  * ===================================================================== */
 function Board() {
   let v = null, stageKey = '';
-  app.innerHTML = `<div class="wrap wide"><div class="top"><div class="brand">🔨 우리 반 비공개 경매</div></div>
-    <div class="board">
+  app.innerHTML = `<div class="wrap wide" id="bwrap"><div class="top"><div class="brand">🔨 우리 반 비공개 경매</div></div>
+    <div class="board" id="bgrid">
       <div class="card stage" id="stage"><div class="muted">불러오는 중…</div></div>
       <div><div class="card center"><h3>📱 여기로 들어와요</h3><div class="qr-box" id="bq"></div></div>
-        <div class="card"><h3>📢 낙찰 결과</h3><div id="bres"></div></div></div>
+        <div class="card res-card"><h3>📢 낙찰 결과</h3><div id="bres"></div></div></div>
     </div></div>`;
   let qrDone = '';
 
@@ -972,11 +1031,33 @@ function Board() {
     v = await run('boardView');
     syncClock(v.now); UNIT = v.unit;
     if (!qrDone) { qrInto(document.getElementById('bq'), BASE, 220); qrDone = BASE; }
-    document.getElementById('bres').innerHTML = resultsHtml(v.results, null);
-    const key = [v.phase, v.round, v.item && v.item.name, v.item && v.item.photo, v.deadline, v.submitted, v.eligible, JSON.stringify(v.counts), JSON.stringify(lastResult(v))].join('|');
+    const br = document.getElementById('bres'), bh = resultsHtml(v.results, null);
+    if (br._html !== bh) { br._html = bh; br.innerHTML = bh; }
+    const key = [v.phase, v.round, v.item && v.item.name, v.item && v.item.photo, v.deadline, v.submitted, v.eligible, JSON.stringify(v.counts), JSON.stringify(lastResult(v)), JSON.stringify(v.catalog || null)].join('|');
     if (key === stageKey) return;
     stageKey = key;
-    document.getElementById('stage').innerHTML = stageHtml();
+    const cat = catalogHtml();
+    document.getElementById('bwrap').classList.toggle('full', !!cat);
+    document.getElementById('bgrid').classList.toggle('catalog', !!cat);
+    const stage = document.getElementById('stage');
+    if (cat && stage._cat === cat.list) { stage.querySelector('.cat-sub').innerHTML = cat.sub; return; }   // 인원만 바뀌면 사진은 그대로
+    stage._cat = cat ? cat.list : null;
+    stage.innerHTML = cat ? `<div class="cat-title">🎁 오늘의 경매 상품</div><div class="cat-sub">${cat.sub}</div>${cat.list}` : stageHtml();
+  }
+
+  /** 첫 상품을 시작하기 전: 상품 전체를 한 화면에 */
+  function catalogHtml() {
+    if (!['IDLE', 'REG', 'READY'].includes(v.phase) || lastResult(v)) return null;
+    const items = (v.catalog || []).filter(i => !isDone(i));
+    if (!items.length) return null;
+    const cols = Math.max(3, Math.min(8, Math.ceil(Math.sqrt(items.length * 2.2)))), rows = Math.ceil(items.length / cols);
+    const sub = v.phase === 'REG' ? `💰 내 화폐를 세어서 태블릿에 적어요 · 확인 완료 ${v.counts.ok} / ${v.counts.total}명`
+      : v.phase === 'READY' ? '곧 입찰을 시작해요. 무엇을 살지 정해 두세요!' : `모두 ${items.length}가지 · 최소 가격이 낮은 것부터`;
+    const list = `<div class="cat-grid" style="--cols:${cols};--rows:${rows}">` + items.map(i => `<div class="cat-card">
+      <div class="cat-pic">${photoImg(i.photo, 'cat-img', i.name) || '🎁'}</div>
+      <div class="nm">${esc(i.name)}</div>
+      <div class="pr"><small>최소</small> ${money(i.min)}${i.count > 1 ? ` <small>· ${i.count}개</small>` : ''}</div></div>`).join('') + '</div>';
+    return { sub, list };
   }
 
   function stageHtml() {

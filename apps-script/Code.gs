@@ -273,6 +273,7 @@ function studentView(no, pin) {
     results: publicResults_()
   };
   v.last = lastResult_(st, v.results);
+  v.catalog = catalog_();
   if (st.phase === 'BIDDING' || st.phase === 'REVIEW') {
     var item = cItem_(st.itemId);
     v.item = { id: item.id, name: item.name, count: item.count, min: item.min, photo: item.photo };
@@ -556,6 +557,7 @@ function boardView() {
     }
   };
   v.last = lastResult_(st, v.results);
+  v.catalog = catalog_();
   if ((st.phase === 'BIDDING' || st.phase === 'REVIEW') && st.itemId) {
     var item = cItem_(st.itemId);
     v.item = { name: item.name, count: item.count, min: item.min, photo: item.photo };
@@ -723,6 +725,12 @@ function cCurBids_(st) {
   return cached_(bidKey_(st), function () { return readBids_(st.itemId, st.round); });
 }
 
+/** 아이들에게 보여 줄 상품 목록: 최소 가격이 낮은 것부터, 비활성 제외 */
+function catalog_() {
+  return cItems_().filter(function (it) { return it.status !== I_OFF; })
+    .map(function (it) { return { id: it.id, name: it.name, count: it.count, min: it.min, photo: it.photo, status: it.status }; })
+    .sort(function (a, b) { return (a.min - b.min) || (a.id - b.id); });
+}
 /** 방금 확정한 상품의 결과 (되돌리면 사라짐) */
 function lastResult_(st, results) {
   if (st.phase !== 'READY' || !st.lastItemId) return null;
